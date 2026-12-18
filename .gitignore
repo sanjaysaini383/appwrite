@@ -6,3 +6,5 @@ dist
 .DS_Store
 *.mp4
 hearth-youtube-thumbnail.jpg
+coverage
+tsconfig.tsbuildinfo
