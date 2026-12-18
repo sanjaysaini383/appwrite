@@ -20,13 +20,12 @@ import {
   listNearby,
   myKarma,
   pulse as loadPulse,
-  type Filters,
   type Hero,
   type NewPost,
   type PulseRow,
 } from './lib/api';
 import { config, isConfigured } from './lib/appwrite';
-import { distanceKm } from './lib/format';
+import { applyRowEvent, matches, type Filters } from './lib/feed';
 import type { Category, Kind, LngLat, Message, Post } from './lib/types';
 
 type Tab = 'nearby' | 'mine' | 'heroes';
@@ -51,15 +50,6 @@ function usePrefersDark() {
     return () => mq.removeEventListener('change', on);
   }, []);
   return dark;
-}
-
-function matches(p: Post, f: Filters) {
-  if (distanceKm(f.center, p.location) > f.radiusKm) return false;
-  if (!f.showDone && p.status === 'done') return false;
-  if (f.kind !== 'all' && p.kind !== f.kind) return false;
-  if (f.category !== 'all' && p.category !== f.category) return false;
-  if (f.search.trim().length >= 3 && !p.title.toLowerCase().includes(f.search.trim().toLowerCase())) return false;
-  return true;
 }
 
 export default function App() {
@@ -197,16 +187,10 @@ export default function App() {
     (e: RowEvent) => {
       if (e.table === 'posts') {
         const p = e.payload as unknown as Post;
+        setPosts((list) => applyRowEvent(list, e.action, p, filtersRef.current));
         if (e.action === 'delete') {
-          setPosts((list) => list.filter((x) => x.$id !== p.$id));
           setSelectedId((id) => (id === p.$id ? null : id));
         } else {
-          setPosts((list) => {
-            const exists = list.some((x) => x.$id === p.$id);
-            const fits = matches(p, filtersRef.current);
-            if (exists) return fits ? list.map((x) => (x.$id === p.$id ? { ...x, ...p } : x)) : list.filter((x) => x.$id !== p.$id);
-            return fits ? [p, ...list] : list;
-          });
           if (e.action === 'create' && matches(p, filtersRef.current)) markFresh(p.$id);
           if (me && (p.authorId === me.id || p.helperId === me.id)) refreshMine();
         }

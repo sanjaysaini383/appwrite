@@ -1,7 +1,11 @@
 import { AppwriteException, ID, Operator, Permission, Query, Role } from 'appwrite';
 import { config, tablesDB, TABLES } from './appwrite';
+import { nearbyQueries, type Filters } from './feed';
 import { logEvent, prettyQuery, track } from './inspector';
 import type { Category, Kind, Kudos, LngLat, Message, Post, Urgency } from './types';
+
+export type { Filters } from './feed';
+export { nearbyQueries } from './feed';
 
 const databaseId = config.databaseId;
 const show = (queries: string[]) => queries.map(prettyQuery);
@@ -12,30 +16,7 @@ export type Me = { id: string; name: string };
 // Reading the map
 // ---------------------------------------------------------------------------
 
-export type Filters = {
-  center: LngLat;
-  radiusKm: number;
-  kind: Kind | 'all';
-  category: Category | 'all';
-  search: string;
-  showDone: boolean;
-};
-
-export function nearbyQueries(f: Filters): string[] {
-  const queries = [
-    // Spatial index on `location` → radius search done by the database, not the browser.
-    Query.distanceLessThan('location', f.center, f.radiusKm * 1000, true),
-    Query.equal('status', f.showDone ? ['open', 'claimed', 'done'] : ['open', 'claimed']),
-    Query.orderDesc('$createdAt'),
-    Query.limit(100),
-  ];
-  if (f.kind !== 'all') queries.push(Query.equal('kind', f.kind));
-  if (f.category !== 'all') queries.push(Query.equal('category', f.category));
-  // Full-text index on `title`; Appwrite requires at least 3 characters.
-  if (f.search.trim().length >= 3) queries.push(Query.search('title', f.search.trim()));
-  return queries;
-}
-
+/** The feed: built by nearbyQueries in feed.ts (pure, unit-tested), run here. */
 export async function listNearby(f: Filters): Promise<Post[]> {
   const queries = nearbyQueries(f);
   const res = await track('listRows', TABLES.posts, show(queries), () =>
