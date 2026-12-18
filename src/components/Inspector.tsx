@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Database } from 'lucide-react';
-import { clearLog, subscribeLog, type LogEntry } from '../lib/inspector';
+import { clearLog, getStats, subscribeLog, type LogEntry, type Stats } from '../lib/inspector';
+
+const ms = (v: number | null) => (v === null ? '–' : `${v} ms`);
 
 export function Inspector({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const [entries, setEntries] = useState<LogEntry[]>([]);
-  useEffect(() => subscribeLog(setEntries), []);
+  const [stats, setStats] = useState<Stats>(getStats);
+  useEffect(
+    () =>
+      subscribeLog((e, s) => {
+        setEntries(e);
+        setStats(s);
+      }),
+    [],
+  );
   const latest = entries[0];
 
   return (
@@ -12,7 +22,9 @@ export function Inspector({ open, onToggle }: { open: boolean; onToggle: () => v
       <button className="inspector__toggle" onClick={onToggle} aria-expanded={open}>
         <Database size={14} className="inspector__bolt" />
         <span>TablesDB</span>
-        <span className="inspector__count">{entries.length}</span>
+        <span className="inspector__count" title="TablesDB calls this session">
+          {stats.calls}
+        </span>
         {open && <ChevronDown size={14} />}
         {latest && !open && (
           <span className="inspector__peek">
@@ -31,6 +43,32 @@ export function Inspector({ open, onToggle }: { open: boolean; onToggle: () => v
               Clear
             </button>
           </div>
+          <dl className="inspector__stats" aria-label="Session statistics">
+            <div>
+              <dt>calls</dt>
+              <dd>{stats.calls}</dd>
+            </div>
+            <div>
+              <dt>p50</dt>
+              <dd>{ms(stats.p50)}</dd>
+            </div>
+            <div>
+              <dt>p95</dt>
+              <dd>{ms(stats.p95)}</dd>
+            </div>
+            <div>
+              <dt>slowest</dt>
+              <dd>{ms(stats.max)}</dd>
+            </div>
+            <div className={stats.errors ? 'is-err' : ''}>
+              <dt>errors</dt>
+              <dd>{stats.errors}</dd>
+            </div>
+            <div>
+              <dt>realtime</dt>
+              <dd>{stats.realtime}</dd>
+            </div>
+          </dl>
           <ol className="inspector__list">
             {entries.map((e) => (
               <li key={e.id} className={`log ${e.ok === false ? 'log--err' : ''} ${e.op.startsWith('realtime') ? 'log--rt' : ''}`}>

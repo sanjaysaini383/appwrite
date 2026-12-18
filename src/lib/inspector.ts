@@ -1,5 +1,7 @@
 // A tiny in-memory log of every TablesDB call the app makes, so the
-// Query Inspector panel can show exactly how Hearth uses the database.
+// Query Inspector panel can show exactly how Hearth uses the database,
+// plus running statistics for the session (call count, p50/p95 latency,
+// errors, realtime pushes).
 
 export type LogEntry = {
   id: number;
@@ -13,22 +15,66 @@ export type LogEntry = {
   note?: string;
 };
 
-type Listener = (entries: LogEntry[]) => void;
+export type Stats = {
+  /** Tracked TablesDB calls that have finished, ok or not. */
+  calls: number;
+  errors: number;
+  /** Rows pushed over the Realtime websocket. */
+  realtime: number;
+  p50: number | null;
+  p95: number | null;
+  max: number | null;
+};
+
+type Listener = (entries: LogEntry[], stats: Stats) => void;
+
+/** Entries kept for the panel. */
+const WINDOW = 80;
+/** Latency samples kept for the percentiles. */
+const SAMPLES = 1000;
 
 let seq = 0;
 let entries: LogEntry[] = [];
+let samples: number[] = [];
+let calls = 0;
+let errors = 0;
+let realtime = 0;
 const listeners = new Set<Listener>();
 
-const emit = () => listeners.forEach((l) => l(entries));
+/** Nearest-rank percentile of an unsorted sample, or null when there is none. */
+export function percentile(values: number[], p: number): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const rank = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[rank]!;
+}
+
+export function getStats(): Stats {
+  return {
+    calls,
+    errors,
+    realtime,
+    p50: percentile(samples, 50),
+    p95: percentile(samples, 95),
+    max: samples.length ? Math.max(...samples) : null,
+  };
+}
+
+const emit = () => {
+  const stats = getStats();
+  listeners.forEach((l) => l(entries, stats));
+};
 
 export function subscribeLog(listener: Listener) {
   listeners.add(listener);
-  listener(entries);
+  listener(entries, getStats());
   return () => void listeners.delete(listener);
 }
 
 export function clearLog() {
   entries = [];
+  samples = [];
+  calls = errors = realtime = 0;
   emit();
 }
 
@@ -54,15 +100,17 @@ export function prettyQuery(raw: string | object): string {
   }
 }
 
+/** Record something that is not a timed call: a realtime push, a rollback, a note. */
 export function logEvent(op: string, table: string, detail: string[] = [], note?: string) {
-  entries = [{ id: ++seq, at: Date.now(), op, table, detail, ok: true, note }, ...entries].slice(0, 80);
+  if (op.startsWith('realtime')) realtime += 1;
+  entries = [{ id: ++seq, at: Date.now(), op, table, detail, ok: true, note }, ...entries].slice(0, WINDOW);
   emit();
 }
 
-/** Wrap a TablesDB call so it is timed and recorded. */
+/** Wrap a TablesDB call so it is timed, recorded and counted. */
 export async function track<T>(op: string, table: string, detail: string[], fn: () => Promise<T>, note?: string): Promise<T> {
   const entry: LogEntry = { id: ++seq, at: Date.now(), op, table, detail, note };
-  entries = [entry, ...entries].slice(0, 80);
+  entries = [entry, ...entries].slice(0, WINDOW);
   emit();
   const start = performance.now();
   try {
@@ -75,6 +123,10 @@ export async function track<T>(op: string, table: string, detail: string[], fn: 
     throw err;
   } finally {
     entry.ms = Math.round(performance.now() - start);
+    calls += 1;
+    if (entry.ok === false) errors += 1;
+    samples.push(entry.ms);
+    if (samples.length > SAMPLES) samples.shift();
     entries = [...entries];
     emit();
   }
