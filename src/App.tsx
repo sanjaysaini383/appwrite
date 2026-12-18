@@ -283,9 +283,9 @@ export default function App() {
           <ComposeSheet pin={center} onCancel={() => setComposing(false)} onSubmit={submitPost} />
         ) : (
           <>
-            <nav className="tabs">
+            <nav className="tabs" role="tablist" aria-label="Views">
               {(['nearby', 'mine', 'heroes'] as Tab[]).map((t) => (
-                <button key={t} className={tab === t ? 'on' : ''} onClick={() => (t === 'mine' && !me ? requireJoin() : setTab(t))}>
+                <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => (t === 'mine' && !me ? requireJoin() : setTab(t))}>
                   {t === 'nearby' ? 'Nearby' : t === 'mine' ? 'My activity' : 'Heroes'}
                 </button>
               ))}
