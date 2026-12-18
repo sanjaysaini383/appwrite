@@ -4,6 +4,11 @@
 <p align="center"><b>Your neighbourhood on a live map.</b><br/>Ask for a hand or lend one: a ladder, a ride, a meal, ten minutes of tech help.</p>
 <p align="center"><a href="docs/Hearth-pitch-deck.pptx">Pitch deck (.pptx)</a></p>
 <p align="center">Built solo for the <a href="https://hackathon.appwrite.io">Appwrite Databases Hackathon</a> on <b>Appwrite TablesDB</b>.</p>
+<p align="center">
+  <a href="https://github.com/sanjaysaini383/appwrite/actions/workflows/ci.yml"><img src="https://github.com/sanjaysaini383/appwrite/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+  <img src="https://img.shields.io/badge/coverage-100%25%20lines-16a34a" alt="100% line coverage, enforced in CI" />
+  <img src="https://img.shields.io/badge/license-MIT-2563eb" alt="MIT license" />
+</p>
 
 <p align="center"><img src="docs/screenshot-map.png" alt="Hearth: nearby posts on a live map with the neighbourhood pulse" width="100%" /></p>
 
@@ -37,11 +42,27 @@ Hearth is built to use as much of **Appwrite TablesDB** as a real product would,
 
 ### 🔍 The Query Inspector
 
-Click ** TablesDB** in the corner of the map. Every database call the page makes (queries rendered as the SDK calls that built them, timings, transaction stages, rollbacks, and Realtime pushes) streams into a live panel. This is how you can verify the table above while using the app.
+Click ** TablesDB** in the corner of the map. Every database call the page makes (queries rendered as the SDK calls that built them, timings, transaction stages, rollbacks, and Realtime pushes) streams into a live panel. A stats strip at the top keeps a running count of calls, p50 and p95 latency, the slowest call, errors and Realtime pushes for your session. This is how you can verify the table above while using the app.
 
 <p align="center"><img src="docs/screenshot-inspector.png" alt="Heroes leaderboard with the Query Inspector open" width="100%" /></p>
 
 <p align="center"><img src="docs/screenshot-dark.png" alt="A completed post and its conversation in dark mode" width="100%" /></p>
+
+## Tests, CI and benchmarks
+
+Hackathon code, held to production habits.
+
+| Layer | What runs | Command |
+| --- | --- | --- |
+| **Unit tests** | 52 Vitest cases over the pure modules: how the map's filters become TablesDB queries, the Realtime merge rules (insert at top, update in place, drop a row that stops matching, never duplicate), inspector timing and percentiles, distance and time formatting. **100% line coverage**, enforced as a CI threshold. | `npm test` |
+| **Smoke test** | 13 end-to-end checks against a live project: spatial, full-text, relationships, both aggregations, `Query.or`, cheap counts, atomic operators, a transaction commit, a **forced transaction conflict**, a 4-operation batch and cascade delete. | `npm run smoke` |
+| **Benchmark** | p50 / p95 / min / max round-trip latency for the 11 query and write shapes Hearth uses, then a **race**: N neighbours claim the same post at the same instant. The script checks that exactly one transaction committed, every other one was rejected with a 409 and rolled back, and no orphaned message was written. Exit code 1 if the invariant breaks. | `npm run bench` |
+| **CI** | Typecheck → tests with coverage → production build, on every push and pull request. | [`ci.yml`](.github/workflows/ci.yml) |
+
+```bash
+npm run seed -- --bulk 1000                       # grow the table to 1,000+ posts for scale numbers
+npm run bench -- --runs 50 --claims 50 --write    # 50 samples per query, 50 racers, report to docs/benchmarks.md
+```
 
 ## Architecture
 
@@ -62,7 +83,7 @@ Browser (React + Leaflet)
                       └──────────────┘       └──────────────┘
 ```
 
-There is no custom backend. Everything is the Appwrite client SDK talking to TablesDB with permissions enforced by Appwrite. The server SDK is only used by the two provisioning scripts.
+There is no custom backend. Everything is the Appwrite client SDK talking to TablesDB with permissions enforced by Appwrite. The server SDK is only used by the scripts in `scripts/` (setup, seed, smoke, bench), which run with an API key on your machine.
 
 ## Run it yourself
 
@@ -87,6 +108,7 @@ There is no custom backend. Everything is the Appwrite client SDK talking to Tab
    ```bash
    npm run seed                  # ~45 posts with threads, claims and kudos
    npm run seed -- --live-only   # optional: a new neighbour posts every few seconds
+   npm run seed -- --bulk 1000   # optional: 1,000 extra posts within 20 km, for scale tests
    npm run seed -- --reset       # wipe and reseed
    ```
 7. **Start:**
@@ -115,7 +137,7 @@ Then add the Sites domain as a Web platform in the project.
 All open source:
 
 - [Appwrite](https://appwrite.io): TablesDB, Realtime and Auth via [`appwrite`](https://www.npmjs.com/package/appwrite) (web) and [`node-appwrite`](https://www.npmjs.com/package/node-appwrite) (scripts)
-- [React 19](https://react.dev) + [Vite](https://vite.dev) + TypeScript
+- [React 19](https://react.dev) + [Vite](https://vite.dev) + TypeScript, tested with [Vitest](https://vitest.dev)
 - [Leaflet](https://leafletjs.com) + [react-leaflet](https://react-leaflet.js.org) with [OpenStreetMap](https://www.openstreetmap.org) tiles (no API key), themed for light/dark with CSS filters
 - [Lucide](https://lucide.dev) icons
 - Fonts: [Geist and Geist Mono](https://vercel.com/font)
@@ -125,12 +147,17 @@ No AI APIs and no paid map APIs.
 ## Project layout
 
 ```
-scripts/setup.mjs     schema: tables, columns, relationships, indexes
-scripts/seed.mjs      demo neighbourhood + live activity simulator
-src/lib/api.ts        every TablesDB query, transaction and aggregate
-src/lib/inspector.ts  call log behind the Query Inspector
-src/hooks/            session (anonymous auth) and Realtime subscription
-src/components/       map, feed, drawer, compose sheet, heroes, inspector
+.github/workflows/ci.yml   typecheck, tests with coverage, build on every push
+scripts/setup.mjs          schema: tables, columns, relationships, indexes
+scripts/seed.mjs           demo neighbourhood, --bulk N for scale, live activity simulator
+scripts/smoke.mjs          13 end-to-end checks of every TablesDB feature used
+scripts/bench.mjs          latency percentiles + the concurrent-claim race
+src/lib/feed.ts            filters → TablesDB query, Realtime merge rules (pure, unit-tested)
+src/lib/api.ts             every TablesDB call, transaction and aggregate
+src/lib/inspector.ts       call log + session stats behind the Query Inspector
+src/lib/*.test.ts          unit tests (Vitest)
+src/hooks/                 session (anonymous auth) and Realtime subscription
+src/components/            map, feed, drawer, compose sheet, heroes, inspector, error boundary
 ```
 
 ## License
