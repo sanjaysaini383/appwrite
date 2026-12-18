@@ -12,7 +12,8 @@
     "test:coverage": "vitest run --coverage",
     "setup": "node --env-file=.env scripts/setup.mjs",
     "seed": "node --env-file=.env scripts/seed.mjs",
-    "smoke": "node --env-file=.env scripts/smoke.mjs"
+    "smoke": "node --env-file=.env scripts/smoke.mjs",
+    "bench": "node --env-file=.env scripts/bench.mjs"
   },
   "repository": {
     "type": "git",

@@ -4,6 +4,8 @@
 //   npm run seed -- --live    # then keep adding activity every few seconds
 //                             # (great for demoing Realtime in a second tab)
 //   npm run seed -- --reset   # wipe the three tables first
+//   npm run seed -- --bulk 1000   # add 1,000 lightweight posts within 20 km
+//                                 # (no threads; for scale tests and `npm run bench`)
 
 import { Client, TablesDB, ID, Permission, Role, Query } from 'node-appwrite';
 
@@ -21,6 +23,9 @@ if (!endpoint || !projectId || !apiKey) {
 
 const db = new TablesDB(new Client().setEndpoint(endpoint).setProject(projectId).setKey(apiKey));
 const args = new Set(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const bulkAt = argv.indexOf('--bulk');
+const BULK = bulkAt >= 0 ? Number(argv[bulkAt + 1]) || 1000 : 0;
 
 const PEOPLE = [
   'Asha', 'Rohan', 'Meera', 'Kabir', 'Priya', 'Arjun', 'Zoya', 'Dev', 'Nisha', 'Vikram',
@@ -175,6 +180,39 @@ async function main() {
       n++;
     }
     console.log(`Created ${n} posts.`);
+  }
+
+  if (BULK) {
+    console.log(`Bulk-seeding ${BULK} lightweight posts within 20 km (no threads)…`);
+    for (let done = 0; done < BULK; ) {
+      const batch = Math.min(10, BULK - done);
+      await Promise.all(
+        Array.from({ length: batch }, () => {
+          const [kind, category, title, body, urgency] = pick(IDEAS);
+          const author = pick(PEOPLE);
+          return db.createRow({
+            databaseId,
+            tableId: 'posts',
+            rowId: ID.unique(),
+            data: {
+              kind,
+              category,
+              title,
+              body: body || null,
+              urgency,
+              location: scatter(20),
+              authorId: author.id,
+              authorName: author.name,
+              expiresAt: new Date(Date.now() + (6 + Math.random() * 120) * 3600_000).toISOString(),
+              hearts: Math.floor(Math.random() * 6),
+            },
+            permissions: perms,
+          });
+        }),
+      );
+      done += batch;
+      if (done % 100 === 0 || done === BULK) console.log(`  ${done}/${BULK}`);
+    }
   }
 
   if (args.has('--live') || args.has('--live-only')) {
